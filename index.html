@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Meu Controle — Gabriel</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f8fafc; }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="pb-16 text-slate-800">
+
+  <!-- Header -->
+  <header class="bg-gradient-to-r from-sky-600 to-indigo-700 text-white p-5 rounded-b-3xl shadow-lg">
+    <div class="max-w-md mx-auto">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h1 class="text-xl font-extrabold tracking-tight">Painel Pessoal</h1>
+          <p class="text-xs text-sky-100">Gabriel • Sincronizado em tempo real</p>
+        </div>
+        <span id="syncStatus" class="text-[11px] bg-white/20 px-2.5 py-1 rounded-full font-semibold backdrop-blur-sm">Conectando...</span>
+      </div>
+
+      <!-- Resumo Total Mês -->
+      <div class="bg-white/15 backdrop-blur-md rounded-2xl p-4 border border-white/20 mb-4">
+        <span class="text-xs text-sky-100 block mb-1">Total Gasto no Mês (Fixos + Pessoal + 50% Casal)</span>
+        <strong id="grandTotal" class="text-3xl font-extrabold block">0,00 $ CAD</strong>
+      </div>
+
+      <!-- Acerto Casal 50/50 -->
+      <div class="bg-amber-400 text-slate-900 rounded-xl p-3 flex items-center justify-between shadow-md">
+        <div>
+          <span class="text-[10px] uppercase font-bold tracking-wider text-slate-700 block">Acerto Casal (50/50)</span>
+          <strong id="whoOwesWho" class="text-sm font-extrabold">Contas equilibradas!</strong>
+        </div>
+        <span id="amountToTransfer" class="text-lg font-extrabold">0,00 $</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-md mx-auto px-4 mt-4 space-y-4">
+    
+    <!-- Gastos Fixos (Editáveis) -->
+    <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+      <div class="flex justify-between items-center mb-3">
+        <h2 class="text-sm font-extrabold text-slate-700">Gastos Fixos</h2>
+        <span id="totalFixedBadge" class="text-xs bg-slate-100 text-slate-600 px-2 py-1 rounded-md font-bold">0,00 $ CAD</span>
+      </div>
+      <form id="fixedExpensesForm" class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="text-[10px] font-bold text-slate-400 block mb-1">Aluguel</label>
+          <input type="number" step="0.01" id="loyerInput" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold" value="550.00">
+        </div>
+        <div>
+          <label class="text-[10px] font-bold text-slate-400 block mb-1">CEPSUM</label>
+          <input type="number" step="0.01" id="cepsumInput" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold" value="20.60">
+        </div>
+        <div>
+          <label class="text-[10px] font-bold text-slate-400 block mb-1">Fizz</label>
+          <input type="number" step="0.01" id="fizzInput" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold" value="32.83">
+        </div>
+        <button type="submit" class="col-span-3 mt-1 bg-slate-800 text-white text-xs font-bold py-2 rounded-lg">Salvar Fixos</button>
+      </form>
+    </section>
+
+    <!-- Gráfico -->
+    <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+      <h2 class="text-sm font-extrabold text-slate-700 mb-2">Distribuição (Fixos + Variáveis)</h2>
+      <div class="relative h-44 mb-4">
+        <canvas id="catChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Adicionar Despesa -->
+    <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+      <h2 class="text-sm font-extrabold text-slate-700 mb-3">Nova Despesa</h2>
+      <form id="expenseForm" class="space-y-3">
+        
+        <!-- Seleção de Tipo (Pessoal ou Casal) -->
+        <div class="flex gap-2 p-1 bg-slate-100 rounded-xl mb-2">
+          <label class="flex-1 text-center cursor-pointer">
+            <input type="radio" name="expenseType" value="pessoal" class="peer sr-only" checked>
+            <div class="text-xs font-bold py-1.5 rounded-lg text-slate-500 peer-checked:bg-indigo-600 peer-checked:text-white transition">👤 Pessoal</div>
+          </label>
+          <label class="flex-1 text-center cursor-pointer">
+            <input type="radio" name="expenseType" value="casal" class="peer sr-only">
+            <div class="text-xs font-bold py-1.5 rounded-lg text-slate-500 peer-checked:bg-amber-500 peer-checked:text-white transition">👩‍❤️‍👨 Casal (Eu paguei)</div>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <input type="text" id="descInput" placeholder="Descrição" required class="col-span-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <input type="number" step="0.01" id="amountInput" placeholder="Valor $" required class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <select id="catInput" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="Épicerie / Maison">🛒 Épicerie / Maison</option>
+          <option value="Transport - Communauto">🚗 Transport - Communauto</option>
+          <option value="Factures / Services">⚡ Factures / Services</option>
+          <option value="Loisirs / Autres">🎬 Loisirs / Outros</option>
+          <option value="Saúde / Farmácia">💊 Saúde / Farmácia</option>
+        </select>
+        
+        <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-3 rounded-xl shadow-md text-sm"> + Adicionar </button>
+      </form>
+    </section>
+
+    <!-- IA Analista -->
+    <section class="bg-gradient-to-br from-indigo-900 to-slate-800 text-white rounded-2xl p-4 shadow-sm">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="text-sm font-extrabold flex items-center gap-2">✨ Analista Gemini</h2>
+      </div>
+      <p class="text-xs text-indigo-200 mb-3">Gere insights sobre seus gastos totais do mês usando IA.</p>
+      <button onclick="analyzeWithAI()" id="aiBtn" class="w-full bg-white/20 hover:bg-white/30 text-white text-xs font-bold py-2 rounded-xl backdrop-blur-sm transition">
+        Analisar meus gastos agora
+      </button>
+      <div id="aiResult" class="mt-3 text-[11px] leading-relaxed hidden bg-black/30 p-3 rounded-xl border border-white/10"></div>
+    </section>
+
+    <!-- Histórico Pessoal -->
+    <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+      <h2 class="text-sm font-extrabold text-slate-700 mb-3">Minhas Despesas Recentes</h2>
+      <div id="expenseList" class="space-y-2 text-sm">
+        <p class="text-xs text-slate-400 text-center py-4">Carregando...</p>
+      </div>
+    </section>
+
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+    import { getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot, query, orderBy, setDoc } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+
+    // Suas credenciais do Firebase do Casal
+    const firebaseConfig = {
+      apiKey: "AIzaSyDw0Gjm1ShSTqsDHUHaqZdk77Hs9_QaiTI",
+      authDomain: "depenses-couple-5223b.firebaseapp.com",
+      projectId: "depenses-couple-5223b",
+      storageBucket: "depenses-couple-5223b.firebasestorage.app",
+      messagingSenderId: "853304581483",
+      appId: "1:853304581483:web:0ca3fc1ecff3a17c06c02e",
+      measurementId: "G-LF6R77FV4W"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // Coleções
+    const coupleRef = collection(db, "depenses");
+    const personalRef = collection(db, "depenses_gabriel");
+    const settingsDoc = doc(db, "settings_gabriel", "config");
+
+    let coupleExpenses = [];
+    let personalExpenses = [];
+    let fixedExpenses = { loyer: 550.00, cepsum: 20.60, fizz: 32.83 };
+    let donutChart = null;
+
+    const formatMoney = (val) => val.toFixed(2).replace(".", ",") + " $ CAD";
+
+    // 1. Carregar Gastos Fixos
+    onSnapshot(settingsDoc, (docSnap) => {
+      if (docSnap.exists()) {
+        fixedExpenses = docSnap.data();
+        document.getElementById("loyerInput").value = fixedExpenses.loyer;
+        document.getElementById("cepsumInput").value = fixedExpenses.cepsum;
+        document.getElementById("fizzInput").value = fixedExpenses.fizz;
+      }
+      renderApp();
+    });
+
+    // 2. Carregar Gastos do Casal (Para acerto e extração dos 50%)
+    onSnapshot(query(coupleRef, orderBy("createdAt", "desc")), (snapshot) => {
+      coupleExpenses = snapshot.docs.map(d => ({ id: d.id, ...d.data(), isCouple: true }));
+      document.getElementById("syncStatus").textContent = "🟢 Conectado";
+      renderApp();
+    });
+
+    // 3. Carregar Gastos Pessoais
+    onSnapshot(query(personalRef, orderBy("createdAt", "desc")), (snapshot) => {
+      personalExpenses = snapshot.docs.map(d => ({ id: d.id, ...d.data(), isCouple: false }));
+      renderApp();
+    });
+
+    // Salvar Fixos
+    document.getElementById("fixedExpensesForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button');
+      btn.textContent = "Salvando...";
+      await setDoc(settingsDoc, {
+        loyer: parseFloat(document.getElementById("loyerInput").value) || 0,
+        cepsum: parseFloat(document.getElementById("cepsumInput").value) || 0,
+        fizz: parseFloat(document.getElementById("fizzInput").value) || 0
+      });
+      btn.textContent = "Salvar Fixos";
+    });
+
+    // Adicionar Nova Despesa
+    document.getElementById("expenseForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const desc = document.getElementById("descInput").value.trim();
+      const amount = parseFloat(document.getElementById("amountInput").value);
+      const category = document.getElementById("catInput").value;
+      const type = document.querySelector('input[name="expenseType"]:checked').value;
+
+      if (!desc || isNaN(amount)) return;
+
+      const newExp = {
+        description: desc,
+        amount: amount,
+        category: category,
+        payer: "Gabriel", // Se for casal, marca que você pagou
+        date: new Date().toLocaleDateString("fr-CA"),
+        createdAt: Date.now()
+      };
+
+      if (type === "casal") {
+        await addDoc(coupleRef, newExp);
+      } else {
+        await addDoc(personalRef, newExp);
+      }
+
+      document.getElementById("descInput").value = "";
+      document.getElementById("amountInput").value = "";
+    });
+
+    window.removeExpense = async (id, isCouple) => {
+      if(isCouple) {
+        await deleteDoc(doc(db, "depenses", id));
+      } else {
+        await deleteDoc(doc(db, "depenses_gabriel", id));
+      }
+    };
+
+    function renderApp() {
+      // Cálculo Casal
+      let coupleTotal = 0, paidG = 0;
+      coupleExpenses.forEach(e => {
+        coupleTotal += e.amount;
+        if(e.payer === "Gabriel") paidG += e.amount;
+      });
+      const gabrielHalf = coupleTotal / 2;
+      const diff = paidG - gabrielHalf;
+
+      const whoEl = document.getElementById("whoOwesWho");
+      const amtEl = document.getElementById("amountToTransfer");
+      if (Math.abs(diff) < 0.01) {
+        whoEl.textContent = "Contas equilibradas!"; amtEl.textContent = "0,00 $";
+      } else if (diff > 0) {
+        whoEl.textContent = "Yaya deve a você"; amtEl.textContent = formatMoney(diff);
+      } else {
+        whoEl.textContent = "Você deve a Yaya"; amtEl.textContent = formatMoney(Math.abs(diff));
+      }
+
+      // Cálculo Pessoal Geral
+      const totalFixed = fixedExpenses.loyer + fixedExpenses.cepsum + fixedExpenses.fizz;
+      document.getElementById("totalFixedBadge").textContent = formatMoney(totalFixed);
+
+      let personalVarTotal = 0;
+      let chartData = {
+        "Aluguel (Fixo)": fixedExpenses.loyer,
+        "CEPSUM (Fixo)": fixedExpenses.cepsum,
+        "Fizz (Fixo)": fixedExpenses.fizz
+      };
+
+      personalExpenses.forEach(e => {
+        personalVarTotal += e.amount;
+        chartData[e.category] = (chartData[e.category] || 0) + e.amount;
+      });
+
+      // Seus 50% do casal entram no seu gráfico para você ter noção do custo de vida
+      coupleExpenses.forEach(e => {
+        const half = e.amount / 2;
+        chartData[`Casal: ${e.category}`] = (chartData[`Casal: ${e.category}`] || 0) + half;
+      });
+
+      const grandTotal = totalFixed + personalVarTotal + gabrielHalf;
+      document.getElementById("grandTotal
