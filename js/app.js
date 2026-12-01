@@ -12,8 +12,7 @@ import {
   query,
   orderBy,
   setDoc,
-  updateDoc,
-  getDocs
+  updateDoc
 } from "./firebase.js";
 
 import {
@@ -29,6 +28,7 @@ import { setupAI } from "./ai.js";
 // Estado da Aplicação
 const getCalendarMonthKey = () => new Date().toISOString().slice(0, 7);
 let activeMonth = getCalendarMonthKey();
+let userNavigatedMonth = false;
 let coupleExpenses = [];
 let personalExpenses = [];
 let debtsList = [];
@@ -37,14 +37,30 @@ let fixedExpenses = { loyer: 550.00, cepsum: 20.60, fizz: 32.83 };
 let currentGrandTotal = 0;
 let currentMetrics = {};
 
-const getNextMonthKey = (ym) => {
+const shiftMonthKey = (ym, delta) => {
   let [y, m] = ym.split("-").map(Number);
-  m += 1;
-  if (m > 12) { m = 1; y += 1; }
+  m += delta;
+  while (m < 1) { m += 12; y -= 1; }
+  while (m > 12) { m -= 12; y += 1; }
   return `${y}-${String(m).padStart(2, "0")}`;
 };
 
-// Inicializa o módulo de IA passando um leitor do estado atual
+// Extrai o mês (YYYY-MM) de qualquer despesa, mesmo se não tiver o campo "date"
+const getExpenseMonth = (item) => {
+  if (item.date && item.date.length >= 7) return item.date.slice(0, 7);
+  if (item.createdAt) return new Date(item.createdAt).toISOString().slice(0, 7);
+  return getCalendarMonthKey();
+};
+
+// Navegação rápida entre meses (◀ ▶)
+window.changeMonth = (delta) => {
+  userNavigatedMonth = true;
+  activeMonth = shiftMonthKey(activeMonth, delta);
+  document.getElementById("activeMonthBadge").textContent = formatMonthName(activeMonth);
+  renderApp();
+};
+
+// Inicializa o módulo de IA
 setupAI(() => ({
   activeMonth,
   currentGrandTotal,
@@ -63,7 +79,9 @@ onSnapshot(settingsDoc, (docSnap) => {
       cepsum: data.cepsum ?? 20.60,
       fizz: data.fizz ?? 32.83
     };
-    if (data.activeMonth) activeMonth = data.activeMonth;
+    if (data.activeMonth && !userNavigatedMonth) {
+      activeMonth = data.activeMonth;
+    }
 
     document.getElementById("loyerInput").value = fixedExpenses.loyer;
     document.getElementById("cepsumInput").value = fixedExpenses.cepsum;
@@ -94,7 +112,7 @@ onSnapshot(query(debtsRef, orderBy("createdAt", "desc")), (snapshot) => {
 onSnapshot(historyRef, (snapshot) => {
   monthlyHistory = {};
   snapshot.docs.forEach(d => { monthlyHistory[d.id] = d.data(); });
-  renderMonthlyChart(monthlyHistory, activeMonth, currentGrandTotal);
+  renderApp();
 });
 
 // --- FORMULÁRIOS E AÇÕES ---
@@ -128,7 +146,35 @@ document.getElementById("debtForm").addEventListener("submit", async (e) => {
 });
 
 window.payDebtPartial = async (id, currentAmount) => {
-  const valStr = prompt(`Quanto você pagou agora? (Saldo atual: ${formatShortMoney(currentAmount)})`); if (!valStr) return; const paid = parseFloat(valStr.replace(",", ".")); if (isNaN(paid) \vert{}\vert{} paid <= 0) return;  if (paid >= currentAmount - 0.01) { await deleteDoc(doc(db, "dividas_gabriel", id)); } else { await updateDoc(doc(db, "dividas_gabriel", id), { amount: Number((currentAmount - paid).toFixed(2)) }); } };  window.settleDebt = async (id) => { await deleteDoc(doc(db, "dividas_gabriel", id)); };  document.getElementById("expenseForm").addEventListener("submit", async (e) => { e.preventDefault(); const desc = document.getElementById("descInput").value.trim(); const amount = parseFloat(document.getElementById("amountInput").value); const category = document.getElementById("catInput").value; const type = document.querySelector('input[name="expenseType"]:checked').value;  if (!desc \vert{}\vert{} isNaN(amount)) return;  const today = new Date().toLocaleDateString("fr-CA"); const expenseDate = today.startsWith(activeMonth) ? today : `${activeMonth}-01`;
+  const valStr = prompt(`Quanto você pagou agora? (Saldo atual: ${formatShortMoney(currentAmount)})`);
+  if (!valStr) return;
+  const paid = parseFloat(valStr.replace(",", "."));
+  if (isNaN(paid) || paid <= 0) return;
+
+  if (paid >= currentAmount - 0.01) {
+    await deleteDoc(doc(db, "dividas_gabriel", id));
+  } else {
+    await updateDoc(doc(db, "dividas_gabriel", id), {
+      amount: Number((currentAmount - paid).toFixed(2))
+    });
+  }
+};
+
+window.settleDebt = async (id) => {
+  await deleteDoc(doc(db, "dividas_gabriel", id));
+};
+
+document.getElementById("expenseForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const desc = document.getElementById("descInput").value.trim();
+  const amount = parseFloat(document.getElementById("amountInput").value);
+  const category = document.getElementById("catInput").value;
+  const type = document.querySelector('input[name="expenseType"]:checked').value;
+
+  if (!desc || isNaN(amount)) return;
+
+  const today = new Date().toLocaleDateString("fr-CA");
+  const expenseDate = today.startsWith(activeMonth) ? today : `${activeMonth}-01`;
 
   const newExp = {
     description: desc,
@@ -154,7 +200,7 @@ window.removeExpense = async (id, isCouple) => {
   await deleteDoc(doc(db, col, id));
 };
 
-// --- REINICIALIZAÇÃO DE MÊS ---
+// --- FECHAMENTO DE MÊS ---
 
 window.openResetModal = () => {
   document.getElementById("modalCurrentMonthLabel").textContent = formatMonthName(activeMonth);
@@ -185,19 +231,17 @@ window.confirmNewMonth = async () => {
       closedAt: Date.now()
     });
 
-    const snap = await getDocs(personalRef);
-    await Promise.all(snap.docs.map(d => deleteDoc(doc(db, "depenses_gabriel", d.id))));
-
-    const nextMonth = getNextMonthKey(activeMonth);
+    const nextMonth = shiftMonthKey(activeMonth, 1);
     activeMonth = nextMonth;
+    userNavigatedMonth = false;
     await setDoc(settingsDoc, { activeMonth: nextMonth }, { merge: true });
 
     closeResetModal();
   } catch (err) {
     console.error(err);
-    alert("Erro ao reinicializar o mês. Tente novamente.");
+    alert("Erro ao fechar o mês. Tente novamente.");
   } finally {
-    btn.textContent = "Fechar & Iniciar";
+    btn.textContent = "Confirmar";
     btn.disabled = false;
   }
 };
@@ -245,7 +289,7 @@ function renderDebts() {
       </div>
       <div class="flex items-center gap-1.5">
         <strong class="text-xs font-extrabold text-rose-600 mr-1">${formatShortMoney(d.amount)}</strong>
-        <button onclick="payDebtPartial('${d.id}',${d.amount})" class="text-[10px] font-bold bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded-lg hover:bg-slate-100">Abater</button>
+        <button onclick="payDebtPartial('${d.id}', ${d.amount})" class="text-[10px] font-bold bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded-lg hover:bg-slate-100">Abater</button>
         <button onclick="settleDebt('${d.id}')" class="text-[10px] font-bold bg-emerald-600 text-white px-2 py-1 rounded-lg hover:bg-emerald-700">Quitar</button>
       </div>
     </div>
@@ -253,7 +297,7 @@ function renderDebts() {
 }
 
 function renderApp() {
-  // 1. Acerto Casal 50/50
+  // 1. Acerto Casal 50/50 (Geral acumulado)
   let coupleAllTotal = 0, paidGAll = 0;
   coupleExpenses.forEach(e => {
     coupleAllTotal += Number(e.amount) || 0;
@@ -271,8 +315,10 @@ function renderApp() {
     whoEl.textContent = "Você deve a Yaya"; amtEl.textContent = formatShortMoney(Math.abs(diff));
   }
 
-  // 2. Despesas do Mês Ativo
-  const coupleMonthExpenses = coupleExpenses.filter(e => (e.date || "").startsWith(activeMonth));
+  // 2. Filtra despesas pelo mês selecionado (activeMonth)
+  const personalMonthExpenses = personalExpenses.filter(e => getExpenseMonth(e) === activeMonth);
+  const coupleMonthExpenses = coupleExpenses.filter(e => getExpenseMonth(e) === activeMonth);
+
   let coupleMonthTotal = 0;
   coupleMonthExpenses.forEach(e => coupleMonthTotal += Number(e.amount) || 0);
   const gabrielCoupleMonthHalf = coupleMonthTotal / 2;
@@ -288,7 +334,7 @@ function renderApp() {
     "Fizz (Fixo)": fixedExpenses.fizz
   };
 
-  personalExpenses.forEach(e => {
+  personalMonthExpenses.forEach(e => {
     const amt = Number(e.amount) || 0;
     personalVarTotal += amt;
     chartData[e.category] = (chartData[e.category] || 0) + amt;
@@ -297,12 +343,27 @@ function renderApp() {
 
   coupleMonthExpenses.forEach(e => {
     const half = (Number(e.amount) || 0) / 2;
-    const catLabel = `Casal: ${e.category}`; chartData[catLabel] = (chartData[catLabel] \vert{}\vert{} 0) + half; varCategoriesOnly[catLabel] = (varCategoriesOnly[catLabel] \vert{}\vert{} 0) + half; });  const totalVariable = personalVarTotal + gabrielCoupleMonthHalf; currentGrandTotal = totalFixed + totalVariable;  document.getElementById("grandTotal").textContent = formatMoney(currentGrandTotal); document.getElementById("headerFixed").textContent = formatShortMoney(totalFixed); document.getElementById("headerPersonal").textContent = formatShortMoney(personalVarTotal); document.getElementById("headerCouple").textContent = formatShortMoney(gabrielCoupleMonthHalf);  // 3. KPIs const fixedPct = currentGrandTotal > 0 ? ((totalFixed / currentGrandTotal) * 100).toFixed(0) : 0; document.getElementById("kpiFixedPct").textContent = `${fixedPct}%`;
+    const catLabel = `Casal: ${e.category}`;
+    chartData[catLabel] = (chartData[catLabel] || 0) + half;
+    varCategoriesOnly[catLabel] = (varCategoriesOnly[catLabel] || 0) + half;
+  });
+
+  const totalVariable = personalVarTotal + gabrielCoupleMonthHalf;
+  currentGrandTotal = totalFixed + totalVariable;
+
+  document.getElementById("grandTotal").textContent = formatMoney(currentGrandTotal);
+  document.getElementById("headerFixed").textContent = formatShortMoney(totalFixed);
+  document.getElementById("headerPersonal").textContent = formatShortMoney(personalVarTotal);
+  document.getElementById("headerCouple").textContent = formatShortMoney(gabrielCoupleMonthHalf);
+
+  // 3. KPIs
+  const fixedPct = currentGrandTotal > 0 ? ((totalFixed / currentGrandTotal) * 100).toFixed(0) : 0;
+  document.getElementById("kpiFixedPct").textContent = `${fixedPct}%`;
 
   const now = new Date();
   const isCurrentCalMonth = getCalendarMonthKey() === activeMonth;
-  const daysElapsed = isCurrentCalMonth ? Math.max(1, now.getDate()) : 30;
   const daysInMonth = new Date(Number(activeMonth.split("-")[0]), Number(activeMonth.split("-")[1]), 0).getDate();
+  const daysElapsed = isCurrentCalMonth ? Math.max(1, now.getDate()) : daysInMonth;
 
   const dailyAvg = totalVariable / daysElapsed;
   const projectedTotal = totalFixed + (dailyAvg * daysInMonth);
@@ -329,18 +390,41 @@ function renderApp() {
     topVarCat: sortedVarCats[0] ? `${sortedVarCats[0][0]} (${formatShortMoney(sortedVarCats[0][1])})` : "Nenhuma"
   };
 
+  // 4. Reconstrói automaticamente meses anteriores existentes no banco para o Gráfico Mensal
+  const enrichedHistory = { ...monthlyHistory };
+  const allMonths = new Set([
+    ...personalExpenses.map(getExpenseMonth),
+    ...coupleExpenses.map(getExpenseMonth)
+  ]);
+
+  allMonths.forEach(m => {
+    if (m !== activeMonth && !enrichedHistory[m]) {
+      const pSum = personalExpenses
+        .filter(e => getExpenseMonth(e) === m)
+        .reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+      const cSum = coupleExpenses
+        .filter(e => getExpenseMonth(e) === m)
+        .reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+      enrichedHistory[m] = {
+        month: m,
+        total: Number((totalFixed + pSum + cSum / 2).toFixed(2)),
+        autoRecovered: true
+      };
+    }
+  });
+
   renderDonutChart(chartData, currentGrandTotal);
-  renderMonthlyChart(monthlyHistory, activeMonth, currentGrandTotal);
-  renderExpenseList(coupleMonthExpenses);
+  renderMonthlyChart(enrichedHistory, activeMonth, currentGrandTotal);
+  renderExpenseList(personalMonthExpenses, coupleMonthExpenses);
 }
 
-function renderExpenseList(coupleMonthExpenses) {
+function renderExpenseList(personalMonthExpenses, coupleMonthExpenses) {
   const listEl = document.getElementById("expenseList");
-  const allMyInteractions = [...personalExpenses, ...coupleMonthExpenses]
+  const allMyInteractions = [...personalMonthExpenses, ...coupleMonthExpenses]
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   if (allMyInteractions.length === 0) {
-    listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">Nenhum lançamento variável neste mês.</p>`;
+    listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">Nenhum lançamento variável em ${formatMonthName(activeMonth)}.</p>`;
     return;
   }
 
@@ -360,7 +444,7 @@ function renderExpenseList(coupleMonthExpenses) {
           <span class="font-extrabold text-slate-900 text-xs block">${formatShortMoney(item.isCouple ? item.amount / 2 : item.amount)}</span>
           ${item.isCouple ? `<span class="text-[9px] text-slate-400">Total: ${formatShortMoney(item.amount)}</span>` : ''}
         </div>
-        <button onclick="removeExpense('${item.id}',${item.isCouple})" class="text-slate-300 hover:text-rose-500 p-1 text-sm font-bold">✕</button>
+        <button onclick="removeExpense('${item.id}', ${item.isCouple})" class="text-slate-300 hover:text-rose-500 p-1 text-sm font-bold">✕</button>
       </div>
     </div>
   `).join("");
@@ -369,6 +453,16 @@ function renderExpenseList(coupleMonthExpenses) {
 window.exportCSV = () => {
   const headers = ["Mes,Tipo,Descricao,Categoria,Valor_Minha_Parte_CAD"];
   const rows = [
-    `${activeMonth},Fixo,Aluguel,Moradia,${fixedExpenses.loyer}`, `${activeMonth},Fixo,CEPSUM,Academia,${fixedExpenses.cepsum}`, `${activeMonth},Fixo,Fizz,Telefonia,${fixedExpenses.fizz}`, ...personalExpenses.map(e => `${activeMonth},Pessoal,"${e.description}","${e.category}",${e.amount}`), ...coupleExpenses.filter(e => (e.date \vert{}\vert{} "").startsWith(activeMonth)).map(e => `${activeMonth},Casal_50pct,"${e.description}","${e.category}",${(e.amount / 2).toFixed(2)}`) ]; const blob = new Blob([headers.concat(rows).join("\n")], { type: "text/csv;charset=utf-8;" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `gastos-gabriel-${activeMonth}.csv`;
+    `${activeMonth},Fixo,Aluguel,Moradia,${fixedExpenses.loyer}`,
+    `${activeMonth},Fixo,CEPSUM,Academia,${fixedExpenses.cepsum}`,
+    `${activeMonth},Fixo,Fizz,Telefonia,${fixedExpenses.fizz}`,
+    ...personalExpenses.filter(e => getExpenseMonth(e) === activeMonth).map(e => `${activeMonth},Pessoal,"${e.description}","${e.category}",${e.amount}`),
+    ...coupleExpenses.filter(e => getExpenseMonth(e) === activeMonth).map(e => `${activeMonth},Casal_50pct,"${e.description}","${e.category}",${(e.amount / 2).toFixed(2)}`)
+  ];
+  const blob = new Blob([headers.concat(rows).join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `gastos-gabriel-${activeMonth}.csv`;
   a.click();
 };

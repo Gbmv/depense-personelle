@@ -18,13 +18,17 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-xl font-extrabold tracking-tight">Painel Pessoal</h1>
-            <span id="activeMonthBadge" class="text-[11px] bg-white/20 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wide">...</span>
+            <div class="flex items-center bg-white/20 rounded-full px-1 py-0.5 backdrop-blur-sm">
+              <button onclick="changeMonth(-1)" class="px-1.5 text-[11px] font-extrabold hover:text-amber-300 transition" title="Mês anterior">◀</button>
+              <span id="activeMonthBadge" class="text-[11px] px-1 font-bold uppercase tracking-wide">...</span>
+              <button onclick="changeMonth(1)" class="px-1.5 text-[11px] font-extrabold hover:text-amber-300 transition" title="Próximo mês">▶</button>
+            </div>
           </div>
           <p id="syncStatus" class="text-xs text-sky-100 mt-0.5">Conectando ao Firebase...</p>
         </div>
         <button onclick="openResetModal()" class="bg-white/15 hover:bg-white/25 active:scale-95 text-white text-xs font-bold px-3 py-2 rounded-xl border border-white/25 backdrop-blur-sm transition flex items-center gap-1.5">
           <span>🔄</span>
-          <span>Novo Mês</span>
+          <span>Fechar Mês</span>
         </button>
       </div>
 
@@ -143,12 +147,12 @@
           <p class="text-[11px] text-slate-400">Comparativo total por mês</p>
         </div>
         <button onclick="togglePastMonthForm()" class="text-[11px] font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg hover:bg-indigo-100 transition">
-          + Mês anterior
+          + Ajustar mês
         </button>
       </div>
 
       <form id="pastMonthForm" class="hidden mb-3 bg-indigo-50/70 p-3 rounded-xl border border-indigo-100 space-y-2">
-        <p class="text-[11px] font-bold text-indigo-900">Adicionar / Editar total de um mês passado:</p>
+        <p class="text-[11px] font-bold text-indigo-900">Definir manualmente o total de um mês:</p>
         <div class="grid grid-cols-2 gap-2">
           <input type="month" id="pastMonthKey" required class="bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
           <input type="number" step="0.01" min="0" id="pastMonthTotal" placeholder="Total $ CAD" required class="bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
@@ -227,22 +231,22 @@
 
   </main>
 
-  <!-- Modal de Confirmação para Reinicializar Mês -->
+  <!-- Modal de Confirmação para Fechar Mês -->
   <div id="resetModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl">
       <div class="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-2xl mb-3">🔄</div>
-      <h3 class="text-lg font-extrabold text-slate-900">Iniciar Novo Mês?</h3>
+      <h3 class="text-lg font-extrabold text-slate-900">Fechar Mês & Avançar?</h3>
       <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">
-        Ao confirmar o fechamento de <strong id="modalCurrentMonthLabel">...</strong>:
+        Ao confirmar o fechamento oficial de <strong id="modalCurrentMonthLabel">...</strong>:
       </p>
       <ul class="text-xs text-slate-600 mt-2 space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-100">
-        <li>✅ O total atual (<strong id="modalCurrentTotal">0,00 $</strong>) será salvo no <strong>Gráfico Mensal</strong>.</li>
-        <li>🧹 Suas despesas variáveis pessoais serão <strong>zeradas</strong> para o novo mês.</li>
-        <li>📌 Seus <strong>Gastos Fixos</strong> e <strong>Dívidas com Pessoas</strong> continuam salvos.</li>
+        <li>✅ O total de <strong id="modalCurrentTotal">0,00 $</strong> ficará travado no <strong>Gráfico Mensal</strong>.</li>
+        <li>📅 O painel avançará para o próximo mês com variáveis zeradas.</li>
+        <li>📂 Seus registros antigos continuam salvos (acessíveis pelas setas ◀ ▶).</li>
       </ul>
       <div class="grid grid-cols-2 gap-2 mt-4">
         <button onclick="closeResetModal()" class="py-2.5 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition">Cancelar</button>
-        <button onclick="confirmNewMonth()" id="confirmResetBtn" class="py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition">Fechar & Iniciar</button>
+        <button onclick="confirmNewMonth()" id="confirmResetBtn" class="py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition">Confirmar</button>
       </div>
     </div>
   </div>
