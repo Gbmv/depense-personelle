@@ -26,7 +26,12 @@ import {
 import { setupAI } from "./ai.js";
 
 // Estado da Aplicação
-const getCalendarMonthKey = () => new Date().toISOString().slice(0, 7);
+const getCalendarMonthKey = (date = new Date()) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+
+const getLocalDateKey = (date = new Date()) =>
+  `${getCalendarMonthKey(date)}-${String(date.getDate()).padStart(2, "0")}`;
+
 let activeMonth = getCalendarMonthKey();
 let userNavigatedMonth = false;
 let coupleExpenses = [];
@@ -37,6 +42,10 @@ let fixedExpenses = { loyer: 550.00, cepsum: 20.60, fizz: 32.83 };
 let currentGrandTotal = 0;
 let currentMetrics = {};
 
+const isCarryoverDebt = (item) =>
+  item?.isCarryover === true ||
+  (typeof item?.category === "string" && item.category === "Report");
+
 const shiftMonthKey = (ym, delta) => {
   let [y, m] = ym.split("-").map(Number);
   m += delta;
@@ -45,10 +54,24 @@ const shiftMonthKey = (ym, delta) => {
   return `${y}-${String(m).padStart(2, "0")}`;
 };
 
-// Extrai o mês (YYYY-MM) de qualquer despesa, mesmo se não tiver o campo "date"
+// Extrai o mês (YYYY-MM) usando a data local, evitando deslocamentos de fuso horário.
 const getExpenseMonth = (item) => {
-  if (item.date && item.date.length >= 7) return item.date.slice(0, 7);
-  if (item.createdAt) return new Date(item.createdAt).toISOString().slice(0, 7);
+  if (typeof item.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.date)) {
+    const [year, month] = item.date.slice(0, 7).split("-").map(Number);
+    if (year >= 1970 && month >= 1 && month <= 12) {
+      return item.date.slice(0, 7);
+    }
+  }
+
+  if (item.createdAt) {
+    let createdAt = item.createdAt;
+    if (typeof createdAt?.toMillis === "function") createdAt = createdAt.toMillis();
+    else if (typeof createdAt?.seconds === "number") createdAt = createdAt.seconds * 1000;
+
+    const date = typeof createdAt === "number" ? new Date(createdAt) : new Date(createdAt);
+    if (!Number.isNaN(date.getTime())) return getCalendarMonthKey(date);
+  }
+
   return getCalendarMonthKey();
 };
 
@@ -74,10 +97,14 @@ setupAI(() => ({
 onSnapshot(settingsDoc, (docSnap) => {
   if (docSnap.exists()) {
     const data = docSnap.data();
+    const readFixedValue = (value, fallback) => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+    };
     fixedExpenses = {
-      loyer: data.loyer ?? 550.00,
-      cepsum: data.cepsum ?? 20.60,
-      fizz: data.fizz ?? 32.83
+      loyer: readFixedValue(data.loyer, 550.00),
+      cepsum: readFixedValue(data.cepsum, 20.60),
+      fizz: readFixedValue(data.fizz, 32.83)
     };
     if (data.activeMonth && !userNavigatedMonth) {
       activeMonth = data.activeMonth;
@@ -171,10 +198,11 @@ document.getElementById("expenseForm").addEventListener("submit", async (e) => {
   const category = document.getElementById("catInput").value;
   const type = document.querySelector('input[name="expenseType"]:checked').value;
 
-  if (!desc || isNaN(amount)) return;
+  if (!desc || !Number.isFinite(amount) || amount <= 0) return;
 
-  const today = new Date().toLocaleDateString("fr-CA");
-  const expenseDate = today.startsWith(activeMonth) ? today : `${activeMonth}-01`;
+  const expenseDate = getCalendarMonthKey() === activeMonth
+    ? getLocalDateKey()
+    : `${activeMonth}-01`;
 
   const newExp = {
     description: desc,
@@ -254,7 +282,7 @@ document.getElementById("pastMonthForm").addEventListener("submit", async (e) =>
   e.preventDefault();
   const monthKey = document.getElementById("pastMonthKey").value;
   const totalVal = parseFloat(document.getElementById("pastMonthTotal").value);
-  if (!monthKey || isNaN(totalVal)) return;
+  if (!/^\d{4}-\d{2}$/.test(monthKey) || !Number.isFinite(totalVal) || totalVal < 0) return;
 
   await setDoc(doc(db, "historico_mensal_gabriel", monthKey), {
     month: monthKey,
@@ -279,13 +307,20 @@ function renderDebts() {
     return;
   }
 
+  const escapeHtml = (value) => String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+
   listEl.innerHTML = debtsList.map(d => `
     <div class="flex items-center justify-between p-2.5 rounded-xl bg-rose-50/50 border border-rose-100">
       <div>
         <div class="font-extrabold text-slate-800 text-xs flex items-center gap-1.5">
-          <span>👤 ${d.person}</span>
+          <span>👤 ${escapeHtml(d.person)}</span>
         </div>
-        <div class="text-[11px] text-slate-500">${d.reason}</div>
+        <div class="text-[11px] text-slate-500">${escapeHtml(d.reason)}</div>
       </div>
       <div class="flex items-center gap-1.5">
         <strong class="text-xs font-extrabold text-rose-600 mr-1">${formatShortMoney(d.amount)}</strong>
@@ -299,11 +334,19 @@ function renderDebts() {
 function renderApp() {
   // 1. Acerto Casal 50/50 (Geral acumulado)
   let coupleAllTotal = 0, paidGAll = 0;
+  let carryoverDiff = 0;
   coupleExpenses.forEach(e => {
+    if (isCarryoverDebt(e)) {
+      const amount = Number(e.amount) || 0;
+      if (e.debtor === "Gabriel" && e.creditor === "Yaya") carryoverDiff -= amount;
+      else if (e.debtor === "Yaya" && e.creditor === "Gabriel") carryoverDiff += amount;
+      return;
+    }
+
     coupleAllTotal += Number(e.amount) || 0;
     if (e.payer === "Gabriel") paidGAll += Number(e.amount) || 0;
   });
-  const diff = paidGAll - (coupleAllTotal / 2);
+  const diff = paidGAll - (coupleAllTotal / 2) + carryoverDiff;
   const whoEl = document.getElementById("whoOwesWho");
   const amtEl = document.getElementById("amountToTransfer");
 
@@ -317,7 +360,9 @@ function renderApp() {
 
   // 2. Filtra despesas pelo mês selecionado (activeMonth)
   const personalMonthExpenses = personalExpenses.filter(e => getExpenseMonth(e) === activeMonth);
-  const coupleMonthExpenses = coupleExpenses.filter(e => getExpenseMonth(e) === activeMonth);
+  const coupleMonthExpenses = coupleExpenses.filter(e =>
+    getExpenseMonth(e) === activeMonth && !isCarryoverDebt(e)
+  );
 
   let coupleMonthTotal = 0;
   coupleMonthExpenses.forEach(e => coupleMonthTotal += Number(e.amount) || 0);
@@ -394,7 +439,7 @@ function renderApp() {
   const enrichedHistory = { ...monthlyHistory };
   const allMonths = new Set([
     ...personalExpenses.map(getExpenseMonth),
-    ...coupleExpenses.map(getExpenseMonth)
+    ...coupleExpenses.filter(e => !isCarryoverDebt(e)).map(getExpenseMonth)
   ]);
 
   allMonths.forEach(m => {
@@ -403,6 +448,7 @@ function renderApp() {
         .filter(e => getExpenseMonth(e) === m)
         .reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
       const cSum = coupleExpenses
+        .filter(e => !isCarryoverDebt(e))
         .filter(e => getExpenseMonth(e) === m)
         .reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
       enrichedHistory[m] = {

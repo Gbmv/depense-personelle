@@ -8,10 +8,10 @@ export const formatMonthName = (ym) => {
   if (!ym || !ym.includes("-")) return ym;
   const [y, m] = ym.split("-");
   const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-  return `${months[parseInt(m, 10) - 1]}/${y.slice(2)}`;
+  const monthIndex = parseInt(m, 10) - 1;
+  return monthIndex >= 0 && monthIndex < 12 ? `${months[monthIndex]}/${y.slice(2)}` : ym;
 };
 
-// Plugin para exibir os valores acima de cada barra
 const barValuePlugin = {
   id: 'barValuePlugin',
   afterDatasetsDraw(chart) {
@@ -26,9 +26,7 @@ const barValuePlugin = {
     const meta = chart.getDatasetMeta(0);
     meta.data.forEach((bar, index) => {
       const val = chart.data.datasets[0].data[index];
-      if (val > 0) {
-        ctx.fillText(Math.round(val) + '$', bar.x, bar.y - 4);
-      }
+      if (val > 0) ctx.fillText(Math.round(val) + '$', bar.x, bar.y - 4);
     });
     ctx.restore();
   }
@@ -45,7 +43,40 @@ export function renderMonthlyChart(monthlyHistory, activeMonth, currentGrandTota
   };
 
   const sortedKeys = Object.keys(combined).sort().slice(-6);
-  const labels = sortedKeys.map(k => (k === activeMonth ? `${formatMonthName(k)} (Atual)` : formatMonthName(k))); const values = sortedKeys.map(k => Number(combined[k].total) \vert{}\vert{} 0); const colors = sortedKeys.map(k => (k === activeMonth ? "#4f46e5" : "#94a3b8"));  const ctx = document.getElementById('monthlyChart').getContext('2d'); if (barChart) { barChart.data.labels = labels; barChart.data.datasets[0].data = values; barChart.data.datasets[0].backgroundColor = colors; barChart.update(); } else { barChart = new Chart(ctx, { type: 'bar', data: { labels, datasets: [{ label: 'Total ($ CAD)', data: values, backgroundColor: colors, borderRadius: 8, maxBarThickness: 38 }] }, options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 22 } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => ` Total: ${formatMoney(ctx.raw)}`
+  const labels = sortedKeys.map(k =>
+    k === activeMonth ? `${formatMonthName(k)} (Atual)` : formatMonthName(k)
+  );
+  const values = sortedKeys.map(k => Number(combined[k]?.total) || 0);
+  const colors = sortedKeys.map(k => k === activeMonth ? "#4f46e5" : "#94a3b8");
+  const ctx = document.getElementById('monthlyChart').getContext('2d');
+
+  if (barChart) {
+    barChart.data.labels = labels;
+    barChart.data.datasets[0].data = values;
+    barChart.data.datasets[0].backgroundColor = colors;
+    barChart.update();
+  } else {
+    barChart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          label: 'Total ($ CAD)',
+          data: values,
+          backgroundColor: colors,
+          borderRadius: 8,
+          maxBarThickness: 38
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: { padding: { top: 22 } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => ` Total: ${formatMoney(ctx.raw)}`
             }
           }
         },

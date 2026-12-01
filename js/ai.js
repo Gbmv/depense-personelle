@@ -38,7 +38,11 @@ Faça uma análise direta, prática e motivadora em 2 parágrafos curtos em port
 
       if (!response.ok) throw new Error("Erro na API");
       const data = await response.json();
-      const texto = data.candidates[0].content.parts[0].text;
+      const texto = data.candidates?.[0]?.content?.parts
+        ?.map(part => part.text || "")
+        .join("\n")
+        .trim();
+      if (!texto) throw new Error("Resposta vazia da API");
 
       resDiv.textContent = texto;
       resDiv.classList.remove("hidden");
